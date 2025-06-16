@@ -1,8 +1,9 @@
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QListWidget, QPushButton, QHBoxLayout,
-    QListWidgetItem
+    QListWidgetItem, QProgressDialog
 )
 from PyQt6.QtCore import Qt
+import shutil
 
 from external_process_thread import ExternalProcessThread
 
@@ -14,6 +15,13 @@ class ResponderPanel(QWidget):
         super().__init__()
         self.parent_main = parent_main
         self.running_commands = {}
+        # Check for responder binary
+        if not self.is_tool_available('responder'):
+            self.init_ui()
+            self.setDisabled(True)
+            if self.parent_main:
+                self.parent_main.log_responder("The 'responder' binary is not installed or not in your PATH. Please install Responder to use this panel.")
+            return
         self.init_ui()
 
     def init_ui(self):
@@ -88,12 +96,17 @@ class ResponderPanel(QWidget):
 
         self.parent_main.log_responder(f"[*] Starting: {cmd_str}")
         cmd_list = cmd_str.split()
-
+        # Show progress dialog
+        self.progress_dialog = QProgressDialog("Running Responder command...", "", 0, 0, self)
+        self.progress_dialog.setWindowTitle("Responder")
+        self.progress_dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.progress_dialog.setCancelButtonText("")
+        self.progress_dialog.show()
         thread = ExternalProcessThread(cmd_list)
         thread.output_signal.connect(self.parent_main.log_responder)
         thread.finished_signal.connect(lambda code, c=cmd_str: self.on_command_finished(code, c))
+        thread.error_signal.connect(self.handle_command_error)
         thread.start()
-
         self.running_commands[cmd_str] = thread
 
     def stop_command(self, cmd_str):
@@ -109,9 +122,29 @@ class ResponderPanel(QWidget):
         if cmd_str in self.running_commands:
             del self.running_commands[cmd_str]
         self.parent_main.log_responder(f"[+] '{cmd_str}' finished (exit code {exit_code}).")
+        if hasattr(self, 'progress_dialog'):
+            self.progress_dialog.close()
+            del self.progress_dialog
+
+    def handle_command_error(self, error_msg: str):
+        self.parent_main.log_responder(f"[ERROR] {error_msg}")
+        if hasattr(self, 'progress_dialog'):
+            self.progress_dialog.close()
+            del self.progress_dialog
 
     @staticmethod
     def parse_command(full_text: str) -> str:
         if "(" in full_text and ")" in full_text:
             return full_text.split("(")[-1].split(")")[0].strip()
         return ""
+
+    def is_tool_available(self, tool_name):
+        """Check if a tool is available in PATH"""
+        return shutil.which(tool_name) is not None
+
+    def cleanup_threads(self):
+        if getattr(self, 'running_commands', None):
+            for _, thr in list(self.running_commands.items()):
+                thr.stop()
+                thr.wait()
+            self.running_commands.clear()
