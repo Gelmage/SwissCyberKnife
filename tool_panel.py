@@ -130,10 +130,20 @@ class CommandListPanel(QWidget):
         else:
             self._log(f"'{key}' not running.")
 
+    def _pre_run_check(self, argv):
+        """Hook for subclasses to validate before launching.
+        Return an error message to block the run, or None to allow it."""
+        return None
+
     def run_command(self, argv):
         key = " ".join(argv)
         if key in self.running_commands:
             self._log(f"'{key}' is already running.")
+            return
+
+        error = self._pre_run_check(argv)
+        if error:
+            self._log(error)
             return
 
         self._log(f"[*] Starting: {key}")
