@@ -1,3 +1,4 @@
+import os
 import time
 
 from PyQt6.QtWidgets import (
@@ -47,7 +48,7 @@ class MainWindow(QMainWindow):
         global_options_layout.addWidget(lbl_iface)
 
         self.global_iface_combo = QComboBox()
-        self.global_iface_combo.addItems(["eth0", "wlan0", "any"])
+        self.global_iface_combo.addItems(self._detect_interfaces())
         global_options_layout.addWidget(self.global_iface_combo)
 
         #
@@ -142,6 +143,32 @@ class MainWindow(QMainWindow):
         self.nav_list.currentRowChanged.connect(self.stack.setCurrentIndex)
         self.nav_list.setCurrentRow(0)
 
+        # When the global interface changes, refresh command labels in the
+        # simple tool panels so they show the interface that will actually run.
+        self.global_iface_combo.currentTextChanged.connect(self._refresh_panel_labels)
+
+    @staticmethod
+    def _detect_interfaces():
+        """List the system's network interfaces, plus an 'any' option.
+
+        Likely-physical NICs (eth*, en*, wlan*, wl*) are listed first so the
+        default selection is a real interface rather than a docker/veth/bridge.
+        """
+        try:
+            names = [n for n in os.listdir("/sys/class/net") if n != "lo"]
+        except OSError:
+            names = []
+
+        physical_prefixes = ("eth", "en", "wlan", "wl")
+        physical = sorted(n for n in names if n.startswith(physical_prefixes))
+        virtual = sorted(n for n in names if not n.startswith(physical_prefixes))
+        return physical + ["any"] + virtual
+
+    def _refresh_panel_labels(self):
+        for panel in (self.bettercap_panel, self.ettercap_panel,
+                      self.responder_panel, self.driftnet_panel):
+            panel.refresh_labels()
+
     #
     # Logging
     #
@@ -225,10 +252,10 @@ class MainWindow(QMainWindow):
                 self,
                 "Tools Running",
                 f"{', '.join(threads_active)} still running. Stop them & exit?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
             )
-            if reply == QMessageBox.No:
+            if reply == QMessageBox.StandardButton.No:
                 event.ignore()
                 return
             else:
