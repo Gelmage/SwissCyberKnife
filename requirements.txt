@@ -1,1 +1,3 @@
-PyQt6==6.8.1
+# Python GUI dependency. On Debian/Kali prefer the apt package
+# (python3-pyqt6) which install.sh installs; this pin is for pip/venv setups.
+PyQt6>=6.8
